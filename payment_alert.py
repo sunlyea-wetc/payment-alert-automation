@@ -159,11 +159,12 @@ def main():
         sys.exit(0)
 
     header_row = [str(cell).strip().lower() for cell in all_rows[0]]
+    logging.info(f"Detected Sheet Headers: {header_row}")
 
-    # Enhanced search for Booking Code header
+    # Column mapping logic
     col_code = next(
-        (i for i, h in enumerate(header_row) if any(k in h for k in ["booking", "code", "ref", "id", "no."])),
-        0  # Default to column A (index 0) if not found
+        (i for i, h in enumerate(header_row) if any(k in h for k in ["booking", "code", "ref", "id", "no.", "file"])),
+        0  # Default to Column A
     )
     col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
     col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
@@ -189,12 +190,14 @@ def main():
         if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
-        # Extract booking code (checking col_code first, fallback to index 0/1 if empty)
+        # Check mapped column first, fallback to Column A or Column B if blank
         booking_code = ""
         if len(row) > col_code and row[col_code].strip():
             booking_code = row[col_code].strip()
         elif len(row) > 0 and row[0].strip():
             booking_code = row[0].strip()
+        elif len(row) > 1 and row[1].strip():
+            booking_code = row[1].strip()
 
         service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_date = str(row[col_date]).strip()
