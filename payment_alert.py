@@ -1,5 +1,4 @@
 import datetime
-import json
 import logging
 import os
 import re
@@ -18,37 +17,9 @@ logging.basicConfig(
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
-GCP_KEY_ENV = os.getenv("GCP_SERVICE_ACCOUNT_KEY")
 SPREADSHEET_NAME = "Daily/Weekly/Monthly payment to suppliers"
 SERVICE_ACCOUNT_FILE = "service_account.json"
-MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's 4096 character limit
-
-
-def ensure_service_account_file():
-    """Ensures service_account.json is cleanly generated from GCP_SERVICE_ACCOUNT_KEY."""
-    if os.path.exists(SERVICE_ACCOUNT_FILE) and os.path.getsize(SERVICE_ACCOUNT_FILE) > 0:
-        return
-
-    if not GCP_KEY_ENV:
-        raise FileNotFoundError("GCP_SERVICE_ACCOUNT_KEY environment variable is missing and service_account.json not found.")
-
-    raw_key = GCP_KEY_ENV.strip()
-
-    # Try parsing directly as JSON
-    try:
-        key_data = json.loads(raw_key)
-    except json.JSONDecodeError:
-        # If wrapped in quotes or escaped, clean quotes/newlines
-        cleaned_key = raw_key.strip("'\"").replace("\\n", "\n")
-        try:
-            key_data = json.loads(cleaned_key)
-        except json.JSONDecodeError as err:
-            raise ValueError(f"Could not parse GCP_SERVICE_ACCOUNT_KEY secret as JSON: {err}")
-
-    with open(SERVICE_ACCOUNT_FILE, "w", encoding="utf-8") as f:
-        json.dump(key_data, f, indent=2)
-
-    logging.info("Successfully generated valid service_account.json file.")
+MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's limit
 
 
 @retry(
@@ -60,7 +31,8 @@ def ensure_service_account_file():
 def fetch_month_values():
     logging.info("Connecting to Google Sheets...")
 
-    ensure_service_account_file()
+    if not os.path.exists(SERVICE_ACCOUNT_FILE) or os.path.getsize(SERVICE_ACCOUNT_FILE) == 0:
+        raise FileNotFoundError(f"Key file '{SERVICE_ACCOUNT_FILE}' is missing or empty.")
 
     gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
     sh = gc.open(SPREADSHEET_NAME)
@@ -106,7 +78,6 @@ def post_telegram_chunk(message_text):
 
 
 def send_telegram_alert(message_lines):
-    """Splits long messages into safe chunks under Telegram's character limit."""
     chunk = ""
     for line in message_lines:
         if len(chunk) + len(line) + 1 > MAX_TELEGRAM_MSG_LEN:
