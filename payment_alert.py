@@ -192,6 +192,7 @@ def main():
         amount = parse_amount(raw_amount)
         item_details = (supplier, service, amount, row_date.strftime("%d %b"))
 
+        # ONLY capture today and tomorrow (ignoring past/overdue dates)
         if row_date == today:
             due_today.append(item_details)
         elif row_date == tomorrow:
