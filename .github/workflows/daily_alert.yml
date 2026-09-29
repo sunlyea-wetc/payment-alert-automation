@@ -24,11 +24,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install gspread requests tenacity
 
-      - name: Decode GCP key file
+      - name: Write GCP key file
         env:
-          GCP_KEY_B64: ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
+          GCP_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
         run: |
-          echo "$GCP_KEY_B64" | base64 -d > service_account.json
+          cat << 'EOF' > service_account.json
+          ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
+          EOF
 
       - name: Execute Python Alert Script
         env:
