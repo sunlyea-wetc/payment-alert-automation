@@ -9,7 +9,6 @@ import gspread
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
-# Logging setup
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -53,7 +52,7 @@ def fetch_month_values():
     sh = gc.open(SPREADSHEET_NAME)
 
     today = datetime.date.today()
-    target_tab_name = today.strftime("%B %Y")  # e.g., "September 2026"
+    target_tab_name = today.strftime("%B %Y")
 
     try:
         sheet = sh.worksheet(target_tab_name)
@@ -127,7 +126,7 @@ def parse_travel_date(date_val):
             year = second_words[-1]
             cleaned_str = f"{first_part} {year}"
 
-    for fmt in ("%d %B %Y", "%d %b %Y", "%d-%b-%Y", "%d-%B-%Y"):
+    for fmt in ("%d %B %Y", "%d %b %Y", "%d-%B-%Y", "%d-%b-%Y"):
         try:
             return datetime.datetime.strptime(cleaned_str, fmt).date()
         except ValueError:
@@ -158,7 +157,7 @@ def main():
         logging.info("Sheet contains no data.")
         sys.exit(0)
 
-    # Scan top rows to locate the actual header row
+    # Locate real header row
     header_row_index = 0
     header_row = []
 
@@ -172,13 +171,11 @@ def main():
     if not header_row:
         header_row = [str(cell).strip().lower() for cell in all_rows[0]]
 
-    logging.info(f"Header Row Index: {header_row_index}, Headers: {header_row}")
+    # Debug print exact row data to GitHub Actions logs
+    logging.info(f"--- DEBUG HEADER ROW (Index {header_row_index}) ---")
+    for i, h in enumerate(header_row):
+        logging.info(f"  Col {i}: '{h}'")
 
-    # Map column indices dynamically
-    col_code = next(
-        (i for i, h in enumerate(header_row) if any(k in h for k in ["booking", "code", "ref", "id", "file", "no"])),
-        0
-    )
     col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
     col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
     col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)
@@ -203,26 +200,25 @@ def main():
         if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
-        # Extract booking code: check mapped col, fallback to col 0, 1, or 2
-        booking_code = ""
-        if len(row) > col_code and row[col_code].strip():
-            booking_code = row[col_code].strip()
-
-        if not booking_code:
-            for fallback_idx in [0, 1, 2]:
-                if len(row) > fallback_idx and row[fallback_idx].strip() and row[fallback_idx].strip() != supplier:
-                    booking_code = row[fallback_idx].strip()
-                    break
-
-        service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_date = str(row[col_date]).strip()
-        raw_amount = row[col_amount]
-
         row_date = parse_travel_date(raw_date)
         if not row_date:
             continue
 
+        # Look through all columns before Supplier to find the non-empty booking code
+        booking_code = ""
+        for c in range(col_supplier):
+            cell_val = str(row[c]).strip() if len(row) > c else ""
+            if cell_val and cell_val.lower() not in ("q", "none"):
+                booking_code = cell_val
+                break
+
+        service = str(row[col_service]).strip() if len(row) > col_service else ""
+        raw_amount = row[col_amount]
         amount = parse_amount(raw_amount)
+
+        logging.info(f"Parsed Row -> Date: {row_date}, Code: '{booking_code}', Supplier: '{supplier}', Amount: {amount}")
+
         item_details = (booking_code, supplier, service, amount)
 
         if row_date == today:
