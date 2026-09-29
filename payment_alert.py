@@ -1,4 +1,5 @@
 import datetime
+import json
 import logging
 import os
 import re
@@ -17,6 +18,7 @@ logging.basicConfig(
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+GCP_KEY_ENV = os.getenv("GCP_SERVICE_ACCOUNT_KEY")
 SPREADSHEET_NAME = "Daily/Weekly/Monthly payment to suppliers"
 SERVICE_ACCOUNT_FILE = "service_account.json"
 MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's 4096 character limit
@@ -30,10 +32,19 @@ MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's 4096 character li
 )
 def fetch_month_values():
     logging.info("Connecting to Google Sheets...")
-    if not os.path.exists(SERVICE_ACCOUNT_FILE):
-        raise FileNotFoundError(f"Key file '{SERVICE_ACCOUNT_FILE}' missing.")
 
-    gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+    # Authenticate via environment variable string OR local json file
+    if GCP_KEY_ENV:
+        try:
+            creds_dict = json.loads(GCP_KEY_ENV)
+            gc = gspread.service_account_from_dict(creds_dict)
+        except json.JSONDecodeError as err:
+            raise ValueError(f"Invalid JSON format in GCP_SERVICE_ACCOUNT_KEY secret: {err}")
+    elif os.path.exists(SERVICE_ACCOUNT_FILE):
+        gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+    else:
+        raise FileNotFoundError("Neither GCP_SERVICE_ACCOUNT_KEY env var nor service_account.json found.")
+
     sh = gc.open(SPREADSHEET_NAME)
 
     today = datetime.date.today()
@@ -82,7 +93,7 @@ def send_telegram_alert(message_lines):
     for line in message_lines:
         if len(chunk) + len(line) + 1 > MAX_TELEGRAM_MSG_LEN:
             post_telegram_chunk(chunk)
-            time.sleep(1)  # Avoid Telegram rate limits
+            time.sleep(1)
             chunk = line + "\n"
         else:
             chunk += line + "\n"
@@ -99,14 +110,12 @@ def parse_travel_date(date_val):
     if cleaned_str.lower() in ("q", "", "none"):
         return None
 
-    # Parse ISO format (e.g. 2026-09-05 00:00:00 or 2026-09-05)
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
         try:
             return datetime.datetime.strptime(cleaned_str, fmt).date()
         except ValueError:
             pass
 
-    # Handle ranges with hyphens e.g., "02 - 04 September 2026" or "28 Sep - 01 Oct 2026"
     if "-" in cleaned_str:
         parts = cleaned_str.split("-")
         first_part = parts[0].strip()
@@ -115,9 +124,9 @@ def parse_travel_date(date_val):
         first_words = first_part.split()
         second_words = second_part.split()
 
-        if len(first_words) == 1:  # e.g., "02"
+        if len(first_words) == 1:
             cleaned_str = f"{first_words[0]} {' '.join(second_words[1:])}"
-        elif len(first_words) == 2:  # e.g., "28 Sep"
+        elif len(first_words) == 2:
             year = second_words[-1]
             cleaned_str = f"{first_part} {year}"
 
@@ -152,7 +161,6 @@ def main():
         logging.info("Sheet contains no data rows.")
         sys.exit(0)
 
-    # Detect header indexes dynamically from Row 1
     header_row = [str(cell).strip().lower() for cell in all_rows[0]]
 
     col_code = next((i for i, h in enumerate(header_row) if "booking" in h or "code" in h), 0)
@@ -170,7 +178,6 @@ def main():
     due_today = []
     due_tomorrow = []
 
-    # Process all rows starting from row 2
     for row in all_rows[1:]:
         if len(row) <= max(col_supplier, col_date, col_amount, col_status):
             continue
@@ -178,7 +185,6 @@ def main():
         status = str(row[col_status]).strip().lower()
         supplier = str(row[col_supplier]).strip()
 
-        # Skip paid rows or invalid rows
         if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
@@ -194,13 +200,11 @@ def main():
         amount = parse_amount(raw_amount)
         item_details = (booking_code, supplier, service, amount)
 
-        # ONLY capture today and tomorrow (ignoring past/overdue dates)
         if row_date == today:
             due_today.append(item_details)
         elif row_date == tomorrow:
             due_tomorrow.append(item_details)
 
-    # Build Telegram Notification
     if due_today or due_tomorrow:
         message_lines = [f"📋 Payment Alert Summary ({today_str})\n"]
 
