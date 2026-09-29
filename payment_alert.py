@@ -186,9 +186,19 @@ def main():
     due_today = []
     due_tomorrow = []
 
+    # Variables to track last seen values for merged cells
+    last_seen_code = ""
+
     for row in all_rows[header_row_index + 1:]:
         if len(row) <= max(col_supplier, col_date, col_amount, col_status):
             continue
+
+        # Handle merged booking code cells (Forward Fill)
+        current_code = str(row[col_code]).strip() if len(row) > col_code else ""
+        if current_code:
+            last_seen_code = current_code
+        else:
+            current_code = last_seen_code
 
         status = str(row[col_status]).strip().lower()
         supplier = str(row[col_supplier]).strip()
@@ -201,14 +211,11 @@ def main():
         if not row_date:
             continue
 
-        # Get booking code specifically from Column 1
-        booking_code = str(row[col_code]).strip() if len(row) > col_code else ""
-
         service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_amount = row[col_amount]
         amount = parse_amount(raw_amount)
 
-        item_details = (booking_code, supplier, service, amount)
+        item_details = (current_code, supplier, service, amount)
 
         if row_date == today:
             due_today.append(item_details)
