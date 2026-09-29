@@ -24,9 +24,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install gspread requests tenacity
 
+      - name: Decode GCP key file
+        env:
+          GCP_KEY_B64: ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
+        run: |
+          echo "$GCP_KEY_B64" | base64 -d > service_account.json
+
       - name: Execute Python Alert Script
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GCP_SERVICE_ACCOUNT_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
         run: python payment_alert.py
