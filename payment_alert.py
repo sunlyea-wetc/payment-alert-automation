@@ -20,25 +20,23 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 GCP_KEY_ENV = os.getenv("GCP_SERVICE_ACCOUNT_KEY")
 SPREADSHEET_NAME = "Daily/Weekly/Monthly payment to suppliers"
-MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's limit
+SERVICE_ACCOUNT_FILE = "service_account.json"
+MAX_TELEGRAM_MSG_LEN = 3800
 
 
 def get_gspread_client():
-    """Initializes gspread client directly from GCP_SERVICE_ACCOUNT_KEY secret."""
+    if os.path.exists(SERVICE_ACCOUNT_FILE) and os.path.getsize(SERVICE_ACCOUNT_FILE) > 0:
+        return gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+
     if not GCP_KEY_ENV:
-        raise ValueError("GCP_SERVICE_ACCOUNT_KEY environment variable is missing in GitHub secrets.")
+        raise ValueError("Neither service_account.json nor GCP_SERVICE_ACCOUNT_KEY environment variable was found.")
 
     raw_key = GCP_KEY_ENV.strip()
-
     try:
         credentials_dict = json.loads(raw_key)
     except json.JSONDecodeError:
-        # Handle cases where quotes or escaped newlines were added
         cleaned_key = raw_key.strip("'\"").replace("\\n", "\n")
-        try:
-            credentials_dict = json.loads(cleaned_cleaned)
-        except Exception as e:
-            raise ValueError(f"Failed to parse GCP_SERVICE_ACCOUNT_KEY as JSON: {e}")
+        credentials_dict = json.loads(cleaned_key)
 
     return gspread.service_account_from_dict(credentials_dict)
 
@@ -51,7 +49,6 @@ def get_gspread_client():
 )
 def fetch_month_values():
     logging.info("Connecting to Google Sheets...")
-
     gc = get_gspread_client()
     sh = gc.open(SPREADSHEET_NAME)
 
@@ -78,19 +75,12 @@ def post_telegram_chunk(message_text):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         raise ValueError("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable is missing.")
 
-    clean_token = TELEGRAM_BOT_TOKEN.strip()
-    clean_chat_id = TELEGRAM_CHAT_ID.strip()
-
-    url = f"https://api.telegram.org/bot{clean_token}/sendMessage"
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN.strip()}/sendMessage"
     payload = {
-        "chat_id": clean_chat_id,
+        "chat_id": TELEGRAM_CHAT_ID.strip(),
         "text": message_text,
     }
     response = requests.post(url, json=payload, timeout=10)
-
-    if not response.ok:
-        logging.error(f"Telegram API response ({response.status_code}): {response.text}")
-
     response.raise_for_status()
     return response.json()
 
@@ -170,11 +160,15 @@ def main():
 
     header_row = [str(cell).strip().lower() for cell in all_rows[0]]
 
-    col_code = next((i for i, h in enumerate(header_row) if "booking" in h or "code" in h), 0)
+    # Enhanced search for Booking Code header
+    col_code = next(
+        (i for i, h in enumerate(header_row) if any(k in h for k in ["booking", "code", "ref", "id", "no."])),
+        0  # Default to column A (index 0) if not found
+    )
     col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
     col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
     col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)
-    col_amount = next((i for i, h in enumerate(header_row) if "need to pay" in h or "fund" in h), 5)
+    col_amount = next((i for i, h in enumerate(header_row) if "need to pay" in h or "fund" in h or "amount" in h), 5)
     col_status = next((i for i, h in enumerate(header_row) if "status" in h), 7)
 
     today = datetime.date.today()
@@ -195,7 +189,13 @@ def main():
         if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
-        booking_code = str(row[col_code]).strip() if len(row) > col_code else ""
+        # Extract booking code (checking col_code first, fallback to index 0/1 if empty)
+        booking_code = ""
+        if len(row) > col_code and row[col_code].strip():
+            booking_code = row[col_code].strip()
+        elif len(row) > 0 and row[0].strip():
+            booking_code = row[0].strip()
+
         service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_date = str(row[col_date]).strip()
         raw_amount = row[col_amount]
