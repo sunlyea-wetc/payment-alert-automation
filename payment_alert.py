@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import sys
+import time
 import gspread
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
@@ -18,6 +19,7 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
 SPREADSHEET_NAME = "Daily/Weekly/Monthly payment to suppliers"
 SERVICE_ACCOUNT_FILE = "service_account.json"
+MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's 4096 character limit
 
 
 @retry(
@@ -53,7 +55,7 @@ def fetch_month_values():
     retry=retry_if_exception_type(requests.exceptions.RequestException),
     before_sleep=lambda retry_state: logging.warning(f"Retrying Telegram message delivery (Attempt {retry_state.attempt_number})...")
 )
-def send_telegram_alert(message_text):
+def post_telegram_chunk(message_text):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         raise ValueError("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable is missing.")
 
@@ -72,6 +74,21 @@ def send_telegram_alert(message_text):
 
     response.raise_for_status()
     return response.json()
+
+
+def send_telegram_alert(message_lines):
+    """Splits long messages into safe chunks under Telegram's character limit."""
+    chunk = ""
+    for line in message_lines:
+        if len(chunk) + len(line) + 1 > MAX_TELEGRAM_MSG_LEN:
+            post_telegram_chunk(chunk)
+            time.sleep(1)  # Avoid Telegram rate limits
+            chunk = line + "\n"
+        else:
+            chunk += line + "\n"
+
+    if chunk.strip():
+        post_telegram_chunk(chunk)
 
 
 def parse_travel_date(date_val):
@@ -215,7 +232,7 @@ def main():
         message_lines.append(f"💰 Grand Total Outstanding: USD {grand_total:,.2f}")
 
         try:
-            send_telegram_alert("\n".join(message_lines))
+            send_telegram_alert(message_lines)
             logging.info("Alert delivered to Telegram successfully.")
         except Exception as e:
             logging.error(f"Failed sending Telegram alert: {e}")
