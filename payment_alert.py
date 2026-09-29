@@ -157,7 +157,7 @@ def main():
         logging.info("Sheet contains no data.")
         sys.exit(0)
 
-    # Locate real header row
+    # Locate header row index
     header_row_index = 0
     header_row = []
 
@@ -171,11 +171,7 @@ def main():
     if not header_row:
         header_row = [str(cell).strip().lower() for cell in all_rows[0]]
 
-    # Debug print exact row data to GitHub Actions logs
-    logging.info(f"--- DEBUG HEADER ROW (Index {header_row_index}) ---")
-    for i, h in enumerate(header_row):
-        logging.info(f"  Col {i}: '{h}'")
-
+    col_code = next((i for i, h in enumerate(header_row) if "booking code" in h or "booking" in h or "code" in h), 1)
     col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
     col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
     col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)
@@ -205,19 +201,12 @@ def main():
         if not row_date:
             continue
 
-        # Look through all columns before Supplier to find the non-empty booking code
-        booking_code = ""
-        for c in range(col_supplier):
-            cell_val = str(row[c]).strip() if len(row) > c else ""
-            if cell_val and cell_val.lower() not in ("q", "none"):
-                booking_code = cell_val
-                break
+        # Get booking code specifically from Column 1
+        booking_code = str(row[col_code]).strip() if len(row) > col_code else ""
 
         service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_amount = row[col_amount]
         amount = parse_amount(raw_amount)
-
-        logging.info(f"Parsed Row -> Date: {row_date}, Code: '{booking_code}', Supplier: '{supplier}', Amount: {amount}")
 
         item_details = (booking_code, supplier, service, amount)
 
