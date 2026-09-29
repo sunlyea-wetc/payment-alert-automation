@@ -1,4 +1,5 @@
 import datetime
+import json
 import logging
 import os
 import re
@@ -17,9 +18,29 @@ logging.basicConfig(
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+GCP_KEY_ENV = os.getenv("GCP_SERVICE_ACCOUNT_KEY")
 SPREADSHEET_NAME = "Daily/Weekly/Monthly payment to suppliers"
-SERVICE_ACCOUNT_FILE = "service_account.json"
 MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's limit
+
+
+def get_gspread_client():
+    """Initializes gspread client directly from GCP_SERVICE_ACCOUNT_KEY secret."""
+    if not GCP_KEY_ENV:
+        raise ValueError("GCP_SERVICE_ACCOUNT_KEY environment variable is missing in GitHub secrets.")
+
+    raw_key = GCP_KEY_ENV.strip()
+
+    try:
+        credentials_dict = json.loads(raw_key)
+    except json.JSONDecodeError:
+        # Handle cases where quotes or escaped newlines were added
+        cleaned_key = raw_key.strip("'\"").replace("\\n", "\n")
+        try:
+            credentials_dict = json.loads(cleaned_cleaned)
+        except Exception as e:
+            raise ValueError(f"Failed to parse GCP_SERVICE_ACCOUNT_KEY as JSON: {e}")
+
+    return gspread.service_account_from_dict(credentials_dict)
 
 
 @retry(
@@ -31,10 +52,7 @@ MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's limit
 def fetch_month_values():
     logging.info("Connecting to Google Sheets...")
 
-    if not os.path.exists(SERVICE_ACCOUNT_FILE) or os.path.getsize(SERVICE_ACCOUNT_FILE) == 0:
-        raise FileNotFoundError(f"Key file '{SERVICE_ACCOUNT_FILE}' is missing or empty.")
-
-    gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
+    gc = get_gspread_client()
     sh = gc.open(SPREADSHEET_NAME)
 
     today = datetime.date.today()
