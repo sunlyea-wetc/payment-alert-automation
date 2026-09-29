@@ -24,6 +24,33 @@ SERVICE_ACCOUNT_FILE = "service_account.json"
 MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's 4096 character limit
 
 
+def ensure_service_account_file():
+    """Ensures service_account.json is cleanly generated from GCP_SERVICE_ACCOUNT_KEY."""
+    if os.path.exists(SERVICE_ACCOUNT_FILE) and os.path.getsize(SERVICE_ACCOUNT_FILE) > 0:
+        return
+
+    if not GCP_KEY_ENV:
+        raise FileNotFoundError("GCP_SERVICE_ACCOUNT_KEY environment variable is missing and service_account.json not found.")
+
+    raw_key = GCP_KEY_ENV.strip()
+
+    # Try parsing directly as JSON
+    try:
+        key_data = json.loads(raw_key)
+    except json.JSONDecodeError:
+        # If wrapped in quotes or escaped, clean quotes/newlines
+        cleaned_key = raw_key.strip("'\"").replace("\\n", "\n")
+        try:
+            key_data = json.loads(cleaned_key)
+        except json.JSONDecodeError as err:
+            raise ValueError(f"Could not parse GCP_SERVICE_ACCOUNT_KEY secret as JSON: {err}")
+
+    with open(SERVICE_ACCOUNT_FILE, "w", encoding="utf-8") as f:
+        json.dump(key_data, f, indent=2)
+
+    logging.info("Successfully generated valid service_account.json file.")
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
@@ -33,18 +60,9 @@ MAX_TELEGRAM_MSG_LEN = 3800  # Safe threshold below Telegram's 4096 character li
 def fetch_month_values():
     logging.info("Connecting to Google Sheets...")
 
-    # Authenticate via environment variable string OR local json file
-    if GCP_KEY_ENV:
-        try:
-            creds_dict = json.loads(GCP_KEY_ENV)
-            gc = gspread.service_account_from_dict(creds_dict)
-        except json.JSONDecodeError as err:
-            raise ValueError(f"Invalid JSON format in GCP_SERVICE_ACCOUNT_KEY secret: {err}")
-    elif os.path.exists(SERVICE_ACCOUNT_FILE):
-        gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
-    else:
-        raise FileNotFoundError("Neither GCP_SERVICE_ACCOUNT_KEY env var nor service_account.json found.")
+    ensure_service_account_file()
 
+    gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
     sh = gc.open(SPREADSHEET_NAME)
 
     today = datetime.date.today()
