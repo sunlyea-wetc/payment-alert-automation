@@ -28,9 +28,7 @@ jobs:
         env:
           GCP_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
         run: |
-          cat << 'EOF' > service_account.json
-          ${{ secrets.GCP_SERVICE_ACCOUNT_KEY }}
-          EOF
+          echo "$GCP_KEY" > service_account.json
 
       - name: Execute Python Alert Script
         env:
