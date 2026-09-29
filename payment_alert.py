@@ -54,13 +54,22 @@ def fetch_month_values():
     before_sleep=lambda retry_state: logging.warning(f"Retrying Telegram message delivery (Attempt {retry_state.attempt_number})...")
 )
 def send_telegram_alert(message_text):
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        raise ValueError("TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID environment variable is missing.")
+
+    clean_token = TELEGRAM_BOT_TOKEN.strip()
+    clean_chat_id = TELEGRAM_CHAT_ID.strip()
+
+    url = f"https://api.telegram.org/bot{clean_token}/sendMessage"
     payload = {
-        "chat_id": TELEGRAM_CHAT_ID,
+        "chat_id": clean_chat_id,
         "text": message_text,
-        "parse_mode": "Markdown",
     }
     response = requests.post(url, json=payload, timeout=10)
+
+    if not response.ok:
+        logging.error(f"Telegram API response ({response.status_code}): {response.text}")
+
     response.raise_for_status()
     return response.json()
 
@@ -176,34 +185,34 @@ def main():
 
     # Build Telegram Notification
     if due_tomorrow or due_today or overdue_unpaid:
-        message_lines = [f"📋 *Payment Alert Summary ({today_str})*\n"]
+        message_lines = [f"📋 Payment Alert Summary ({today_str})\n"]
 
         if due_tomorrow:
-            message_lines.append(f"⏰ *DUE TOMORROW ({tomorrow_str})*")
+            message_lines.append(f"⏰ DUE TOMORROW ({tomorrow_str})")
             subtotal = sum(amt for _, _, amt, _ in due_tomorrow)
             for supp, srv, amt, _ in due_tomorrow:
                 srv_str = f" ({srv})" if srv else ""
-                message_lines.append(f"  • *{supp}*{srv_str}: USD {amt:,.2f}")
-            message_lines.append(f"  *Subtotal*: USD {subtotal:,.2f}\n")
+                message_lines.append(f"  • {supp}{srv_str}: USD {amt:,.2f}")
+            message_lines.append(f"  Subtotal: USD {subtotal:,.2f}\n")
 
         if due_today:
-            message_lines.append(f"🚨 *DUE TODAY ({today_str})*")
+            message_lines.append(f"🚨 DUE TODAY ({today_str})")
             subtotal = sum(amt for _, _, amt, _ in due_today)
             for supp, srv, amt, _ in due_today:
                 srv_str = f" ({srv})" if srv else ""
-                message_lines.append(f"  • *{supp}*{srv_str}: USD {amt:,.2f}")
-            message_lines.append(f"  *Subtotal*: USD {subtotal:,.2f}\n")
+                message_lines.append(f"  • {supp}{srv_str}: USD {amt:,.2f}")
+            message_lines.append(f"  Subtotal: USD {subtotal:,.2f}\n")
 
         if overdue_unpaid:
-            message_lines.append(f"⚠️ *OVERDUE / PENDING*")
+            message_lines.append(f"⚠️ OVERDUE / PENDING")
             subtotal = sum(amt for _, _, amt, _ in overdue_unpaid)
             for supp, srv, amt, dt in overdue_unpaid:
                 srv_str = f" ({srv})" if srv else ""
-                message_lines.append(f"  • *{supp}*{srv_str} [{dt}]: USD {amt:,.2f}")
-            message_lines.append(f"  *Subtotal*: USD {subtotal:,.2f}\n")
+                message_lines.append(f"  • {supp}{srv_str} [{dt}]: USD {amt:,.2f}")
+            message_lines.append(f"  Subtotal: USD {subtotal:,.2f}\n")
 
         grand_total = sum(amt for _, _, amt, _ in due_tomorrow + due_today + overdue_unpaid)
-        message_lines.append(f"💰 *Grand Total Outstanding*: USD {grand_total:,.2f}")
+        message_lines.append(f"💰 Grand Total Outstanding: USD {grand_total:,.2f}")
 
         try:
             send_telegram_alert("\n".join(message_lines))
