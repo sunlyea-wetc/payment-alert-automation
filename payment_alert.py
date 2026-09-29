@@ -35,18 +35,19 @@ def fetch_month_records():
     gc = gspread.service_account(filename=SERVICE_ACCOUNT_FILE)
     sh = gc.open(SPREADSHEET_NAME)
 
-    # Determine tab name based on current date (e.g., "September 2026")
+    # Tab target based on current date (e.g., "September 2026")
     today = datetime.date.today()
-    target_tab_name = today.strftime("%B %Y")  # Full month name + year
+    target_tab_name = today.strftime("%B %Y")
 
     try:
         sheet = sh.worksheet(target_tab_name)
         logging.info(f"Successfully opened worksheet tab: '{target_tab_name}'")
     except gspread.exceptions.WorksheetNotFound:
-        logging.warning(f"Tab '{target_tab_name}' not found. Falling back to the first active sheet.")
+        logging.warning(f"Tab '{target_tab_name}' not found. Defaulting to the first sheet tab.")
         sheet = sh.sheet1
 
-    return sheet.get_all_records()
+    # Specify head=2 because headers (Suppliers, Travel Date, etc.) are located on Row 2
+    return sheet.get_all_records(head=2)
 
 
 @retry(
@@ -70,21 +71,21 @@ def send_telegram_alert(message_text):
 def parse_travel_date(date_str):
     """
     Parses dates like '5 September 2026' or '02 - 04 September 2026'.
-    Returns the target payment due date (using the start date of a range).
+    Extracts the primary payment/due date.
     """
     if not date_str:
         return None
 
-    cleaned_str = date_str.strip()
+    cleaned_str = str(date_str).strip()
 
-    # Handle range format e.g. "02 - 04 September 2026"
+    # Handle range format e.g., "02 - 04 September 2026" -> use start date "02 September 2026"
     if "-" in cleaned_str:
         parts = cleaned_str.split("-")
         start_day = parts[0].strip()
-        end_part = parts[1].strip()  # e.g., "04 September 2026"
+        end_part = parts[1].strip()
         cleaned_str = f"{start_day} {' '.join(end_part.split()[1:])}"
 
-    # Parse date string (e.g., "2 September 2026" or "02 September 2026")
+    # Try parsing matching formats
     for fmt in ("%d %B %Y", "%d %b %Y"):
         try:
             return datetime.datetime.strptime(cleaned_str, fmt).date()
@@ -96,12 +97,11 @@ def parse_travel_date(date_str):
 
 def parse_amount(amount_str):
     """
-    Cleans strings like 'USD 110.00' or '$1,200.00' to float 110.0.
+    Extracts numerical values from strings like 'USD 110.00' or '$1,200.00'.
     """
     if not amount_str:
         return 0.0
 
-    # Extract digits and decimal point
     cleaned = re.sub(r"[^\d.]", "", str(amount_str))
     try:
         return float(cleaned)
@@ -125,14 +125,15 @@ def main():
     due_today = []
     overdue_unpaid = []
 
-    for idx, row in enumerate(records, start=2):
+    for idx, row in enumerate(records, start=3):
+        # Header keys mapped from Row 2
         status = str(row.get("Payment Status", "")).strip().lower()
+        supplier = str(row.get("Suppliers", "")).strip()
 
-        # Ignore rows that are marked as Paid or empty rows
-        if status == "paid" or not row.get("Suppliers"):
+        # Skip rows marked as Paid or blank rows
+        if status == "paid" or not supplier:
             continue
 
-        supplier = str(row.get("Suppliers", "Unknown")).strip()
         service = str(row.get("Kind of Services", "")).strip()
         raw_date = str(row.get("Travel Date", "")).strip()
         raw_amount = row.get("$$$ need to pay (Same with Fund)", "0")
@@ -151,14 +152,14 @@ def main():
         elif row_date < today:
             overdue_unpaid.append(item_details)
 
-    # Construct Telegram Alert
+    # Build message content
     if due_tomorrow or due_today or overdue_unpaid:
         message_lines = [f"📋 *Payment Alert Summary ({today_str})*\n"]
 
         if due_tomorrow:
             message_lines.append(f"⏰ *DUE TOMORROW ({tomorrow_str})*")
             subtotal = sum(amt for _, _, amt, _ in due_tomorrow)
-            for supp, srv, amt, dt in due_tomorrow:
+            for supp, srv, amt, _ in due_tomorrow:
                 srv_str = f" ({srv})" if srv else ""
                 message_lines.append(f"  • *{supp}*{srv_str}: USD {amt:,.2f}")
             message_lines.append(f"  *Subtotal*: USD {subtotal:,.2f}\n")
@@ -166,7 +167,7 @@ def main():
         if due_today:
             message_lines.append(f"🚨 *DUE TODAY ({today_str})*")
             subtotal = sum(amt for _, _, amt, _ in due_today)
-            for supp, srv, amt, dt in due_today:
+            for supp, srv, amt, _ in due_today:
                 srv_str = f" ({srv})" if srv else ""
                 message_lines.append(f"  • *{supp}*{srv_str}: USD {amt:,.2f}")
             message_lines.append(f"  *Subtotal*: USD {subtotal:,.2f}\n")
