@@ -155,6 +155,7 @@ def main():
     # Detect header indexes dynamically from Row 1
     header_row = [str(cell).strip().lower() for cell in all_rows[0]]
 
+    col_code = next((i for i, h in enumerate(header_row) if "booking" in h or "code" in h), 0)
     col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
     col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
     col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)
@@ -181,6 +182,7 @@ def main():
         if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
+        booking_code = str(row[col_code]).strip() if len(row) > col_code else ""
         service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_date = str(row[col_date]).strip()
         raw_amount = row[col_amount]
@@ -190,7 +192,7 @@ def main():
             continue
 
         amount = parse_amount(raw_amount)
-        item_details = (supplier, service, amount, row_date.strftime("%d %b"))
+        item_details = (booking_code, supplier, service, amount)
 
         # ONLY capture today and tomorrow (ignoring past/overdue dates)
         if row_date == today:
@@ -204,21 +206,23 @@ def main():
 
         if due_today:
             message_lines.append(f"🚨 DUE TODAY ({today_str})")
-            subtotal = sum(amt for _, _, amt, _ in due_today)
-            for supp, srv, amt, _ in due_today:
+            subtotal = sum(amt for _, _, _, amt in due_today)
+            for code, supp, srv, amt in due_today:
+                code_str = f"[{code}] " if code else ""
                 srv_str = f" ({srv})" if srv else ""
-                message_lines.append(f"  • {supp}{srv_str}: USD {amt:,.2f}")
+                message_lines.append(f"  • {code_str}{supp}{srv_str}: USD {amt:,.2f}")
             message_lines.append(f"  Subtotal: USD {subtotal:,.2f}\n")
 
         if due_tomorrow:
             message_lines.append(f"⏰ DUE TOMORROW ({tomorrow_str})")
-            subtotal = sum(amt for _, _, amt, _ in due_tomorrow)
-            for supp, srv, amt, _ in due_tomorrow:
+            subtotal = sum(amt for _, _, _, amt in due_tomorrow)
+            for code, supp, srv, amt in due_tomorrow:
+                code_str = f"[{code}] " if code else ""
                 srv_str = f" ({srv})" if srv else ""
-                message_lines.append(f"  • {supp}{srv_str}: USD {amt:,.2f}")
+                message_lines.append(f"  • {code_str}{supp}{srv_str}: USD {amt:,.2f}")
             message_lines.append(f"  Subtotal: USD {subtotal:,.2f}\n")
 
-        grand_total = sum(amt for _, _, amt, _ in due_today + due_tomorrow)
+        grand_total = sum(amt for _, _, _, amt in due_today + due_tomorrow)
         message_lines.append(f"💰 Grand Total Due: USD {grand_total:,.2f}")
 
         try:
