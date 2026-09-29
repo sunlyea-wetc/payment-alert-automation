@@ -65,19 +65,37 @@ def send_telegram_alert(message_text):
     return response.json()
 
 
-def parse_travel_date(date_str):
-    if not date_str:
+def parse_travel_date(date_val):
+    if not date_val:
         return None
 
-    cleaned_str = str(date_str).strip()
+    cleaned_str = str(date_val).strip()
+    if cleaned_str.lower() in ("q", "", "none"):
+        return None
 
+    # Parse ISO format (e.g. 2026-09-05 00:00:00 or 2026-09-05)
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(cleaned_str, fmt).date()
+        except ValueError:
+            pass
+
+    # Handle ranges with hyphens e.g., "02 - 04 September 2026" or "28 Sep - 01 Oct 2026"
     if "-" in cleaned_str:
         parts = cleaned_str.split("-")
-        start_day = parts[0].strip()
-        end_part = parts[1].strip()
-        cleaned_str = f"{start_day} {' '.join(end_part.split()[1:])}"
+        first_part = parts[0].strip()
+        second_part = parts[1].strip()
 
-    for fmt in ("%d %B %Y", "%d %b %Y"):
+        first_words = first_part.split()
+        second_words = second_part.split()
+
+        if len(first_words) == 1:  # e.g., "02"
+            cleaned_str = f"{first_words[0]} {' '.join(second_words[1:])}"
+        elif len(first_words) == 2:  # e.g., "28 Sep"
+            year = second_words[-1]
+            cleaned_str = f"{first_part} {year}"
+
+    for fmt in ("%d %B %Y", "%d %b %Y", "%d-%b-%Y", "%d-%B-%Y"):
         try:
             return datetime.datetime.strptime(cleaned_str, fmt).date()
         except ValueError:
@@ -105,17 +123,17 @@ def main():
         sys.exit(1)
 
     if len(all_rows) < 2:
-        logging.info("Sheet contains insufficient rows.")
+        logging.info("Sheet contains no data rows.")
         sys.exit(0)
 
-    # Search Row 2 (index 1) for column locations dynamically
-    header_row = [str(cell).strip().lower() for cell in all_rows[1]]
+    # Detect header indexes dynamically from Row 1
+    header_row = [str(cell).strip().lower() for cell in all_rows[0]]
 
-    col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)  # Default Col C
-    col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)   # Default Col D
-    col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)  # Default Col E
-    col_amount = next((i for i, h in enumerate(header_row) if "need to pay" in h or "fund" in h), 5)  # Default Col F
-    col_status = next((i for i, h in enumerate(header_row) if "status" in h), 7)      # Default Col H
+    col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
+    col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
+    col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)
+    col_amount = next((i for i, h in enumerate(header_row) if "need to pay" in h or "fund" in h), 5)
+    col_status = next((i for i, h in enumerate(header_row) if "status" in h), 7)
 
     today = datetime.date.today()
     tomorrow = today + datetime.timedelta(days=1)
@@ -126,15 +144,16 @@ def main():
     due_today = []
     overdue_unpaid = []
 
-    # Process data rows starting from row 3 (index 2)
-    for row in all_rows[2:]:
+    # Process all rows starting from row 2
+    for row in all_rows[1:]:
         if len(row) <= max(col_supplier, col_date, col_amount, col_status):
             continue
 
         status = str(row[col_status]).strip().lower()
         supplier = str(row[col_supplier]).strip()
 
-        if status == "paid" or not supplier:
+        # Skip paid rows or invalid rows
+        if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
         service = str(row[col_service]).strip() if len(row) > col_service else ""
@@ -155,6 +174,7 @@ def main():
         elif row_date < today:
             overdue_unpaid.append(item_details)
 
+    # Build Telegram Notification
     if due_tomorrow or due_today or overdue_unpaid:
         message_lines = [f"📋 *Payment Alert Summary ({today_str})*\n"]
 
