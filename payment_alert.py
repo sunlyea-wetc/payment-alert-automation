@@ -154,22 +154,35 @@ def main():
         logging.error(f"Error reading Google Sheets: {e}")
         sys.exit(1)
 
-    if len(all_rows) < 2:
-        logging.info("Sheet contains no data rows.")
+    if not all_rows:
+        logging.info("Sheet contains no data.")
         sys.exit(0)
 
-    header_row = [str(cell).strip().lower() for cell in all_rows[0]]
-    logging.info(f"Detected Sheet Headers: {header_row}")
+    # Scan top rows to locate the actual header row
+    header_row_index = 0
+    header_row = []
 
-    # Column mapping logic
+    for idx, row in enumerate(all_rows[:10]):
+        row_lower = [str(cell).strip().lower() for cell in row]
+        if any("supplier" in cell or "service" in cell or "travel date" in cell for cell in row_lower):
+            header_row_index = idx
+            header_row = row_lower
+            break
+
+    if not header_row:
+        header_row = [str(cell).strip().lower() for cell in all_rows[0]]
+
+    logging.info(f"Header Row Index: {header_row_index}, Headers: {header_row}")
+
+    # Map column indices dynamically
     col_code = next(
-        (i for i, h in enumerate(header_row) if any(k in h for k in ["booking", "code", "ref", "id", "no.", "file"])),
-        0  # Default to Column A
+        (i for i, h in enumerate(header_row) if any(k in h for k in ["booking", "code", "ref", "id", "file", "no"])),
+        0
     )
     col_supplier = next((i for i, h in enumerate(header_row) if "supplier" in h), 2)
     col_service = next((i for i, h in enumerate(header_row) if "service" in h), 3)
     col_date = next((i for i, h in enumerate(header_row) if "travel date" in h or "date" in h), 4)
-    col_amount = next((i for i, h in enumerate(header_row) if "need to pay" in h or "fund" in h or "amount" in h), 5)
+    col_amount = next((i for i, h in enumerate(header_row) if "need to pay" in h or "fund" in h or "amount" in h or "pay" in h), 5)
     col_status = next((i for i, h in enumerate(header_row) if "status" in h), 7)
 
     today = datetime.date.today()
@@ -180,7 +193,7 @@ def main():
     due_today = []
     due_tomorrow = []
 
-    for row in all_rows[1:]:
+    for row in all_rows[header_row_index + 1:]:
         if len(row) <= max(col_supplier, col_date, col_amount, col_status):
             continue
 
@@ -190,14 +203,16 @@ def main():
         if status == "paid" or not supplier or supplier.lower() == "q":
             continue
 
-        # Check mapped column first, fallback to Column A or Column B if blank
+        # Extract booking code: check mapped col, fallback to col 0, 1, or 2
         booking_code = ""
         if len(row) > col_code and row[col_code].strip():
             booking_code = row[col_code].strip()
-        elif len(row) > 0 and row[0].strip():
-            booking_code = row[0].strip()
-        elif len(row) > 1 and row[1].strip():
-            booking_code = row[1].strip()
+
+        if not booking_code:
+            for fallback_idx in [0, 1, 2]:
+                if len(row) > fallback_idx and row[fallback_idx].strip() and row[fallback_idx].strip() != supplier:
+                    booking_code = row[fallback_idx].strip()
+                    break
 
         service = str(row[col_service]).strip() if len(row) > col_service else ""
         raw_date = str(row[col_date]).strip()
