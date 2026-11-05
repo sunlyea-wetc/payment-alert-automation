@@ -1,11 +1,11 @@
 name: Run Daily Payment Alert
 
-name: Run Daily Payment Alert
-
 on:
   schedule:
-    # 01:05 AM UTC = 8:05 AM Cambodia Time (UTC+7)
-    - cron: '5 1 * * *'
+    # 1:07 AM UTC = 8:07 AM Cambodia Time (GMT+7)
+    # Using minute 7 avoids top-of-the-hour queue delays on GitHub
+    - cron: '7 1 * * *'
+  workflow_dispatch:
 
 jobs:
   run-alert:
