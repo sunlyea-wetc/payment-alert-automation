@@ -2,8 +2,8 @@ name: Run Daily Payment Alert
 
 on:
   schedule:
-    # 1:07 AM UTC = 8:07 AM Cambodia Time (GMT+7)
-    - cron: '7 1 * * *'
+    # 01:00 AM UTC = 08:00 AM Cambodia Time (ICT / UTC+7)
+    - cron: '0 1 * * *'
   workflow_dispatch:
 
 jobs:
