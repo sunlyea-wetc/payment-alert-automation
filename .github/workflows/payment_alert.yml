@@ -2,8 +2,9 @@ name: Run Daily Payment Alert
 
 on:
   schedule:
-    # 01:00 AM UTC = 08:00 AM Cambodia Time (ICT / UTC+7)
-    - cron: '0 1 * * *'
+    # 0:42 AM UTC = 7:42 AM Cambodia Time (UTC+7)
+    # Off-peak minute bypasses top-of-the-hour GitHub queue congestion
+    - cron: '42 0 * * *'
   workflow_dispatch:
 
 jobs:
